@@ -17,97 +17,87 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="bg-orb bg-orb-a" aria-hidden="true"></div>
-    <div class="bg-orb bg-orb-b" aria-hidden="true"></div>
-    <div class="layout">
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar__brand">
-          <a href="#top" class="brand-mark">THA Revision Hub</a>
-          <p class="brand-copy">Fast navigation, full content, and cleaner study sessions.</p>
-        </div>
+    <div class="page-shell">
+      <header class="topbar" id="top">
+        <a class="topbar__brand" href="#top">
+          <span class="topbar__brand-mark">THA Revision Hub</span>
+          <span class="topbar__brand-copy">GCSE Geography</span>
+        </a>
 
-        <div class="sidebar__search">
-          <label for="search-input">Search the guide</label>
-          <input
-            id="search-input"
-            type="search"
-            placeholder="Try Holderness, Nigeria, drought, fieldwork..."
-            autocomplete="off"
-          />
-          <p id="search-status" class="search-status">Loading revision guide...</p>
-        </div>
+        <nav class="topbar__nav" aria-label="Primary">
+          <a class="topbar__link" href="#home-grid">Sections</a>
+          <a class="topbar__link" href="#section-browser">Browse Guide</a>
+        </nav>
+      </header>
 
-        <div class="sidebar__filters" id="filter-bar" aria-label="Section filters"></div>
+      <main class="main-layout">
+        <section class="hero">
+          <div class="hero__copy">
+            <p class="hero__eyebrow">GCSE Geography Revision</p>
+            <h1 id="page-title">Loading revision hub...</h1>
+            <p id="page-subtitle" class="hero__subtitle"></p>
+            <div id="hero-intro" class="hero__intro"></div>
 
-        <nav class="sidebar__nav" id="sidebar-nav" aria-label="Guide navigation"></nav>
-      </aside>
-
-      <div class="page">
-        <header class="hero" id="top">
-          <div class="hero__topline">
-            <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="sidebar">
-              Menu
-            </button>
-            <span class="eyebrow">GCSE Geography Revision</span>
-          </div>
-
-          <div class="hero__grid">
-            <div class="hero__copy">
-              <p class="hero__kicker">Student-friendly, fully navigable, GitHub-ready</p>
-              <h1 id="page-title">Loading revision hub...</h1>
-              <p id="page-subtitle" class="hero__subtitle"></p>
-              <div id="hero-intro" class="hero__intro"></div>
-              <div class="hero__actions">
-                <a href="#overview" class="button button--primary">Start Here</a>
-                <a href="#all-sections" class="button button--secondary">Jump To Topics</a>
-              </div>
-            </div>
-
-            <div class="hero__panel">
-              <p class="panel__label">Study Snapshot</p>
-              <div class="stats-grid" id="stats-grid"></div>
-              <div class="hero__mini-list" id="quick-links"></div>
+            <div class="hero__actions">
+              <a class="button button--primary" href="#home-grid">Pick A Section</a>
+              <a class="button button--secondary" href="#section-browser">Browse The Guide</a>
             </div>
           </div>
-        </header>
 
-        <main class="main-content">
-          <section class="panel panel--overview" id="overview">
-            <div class="panel__header">
-              <div>
-                <p class="section-label">Overview</p>
-                <h2>How This Guide Is Organised</h2>
-              </div>
-              <p class="section-caption">Everything from the original document is kept, but repacked into a clearer study layout.</p>
-            </div>
-            <div id="overview-grid" class="overview-grid"></div>
-          </section>
+          <aside class="hero__panel">
+            <p class="hero__panel-label">Revision Snapshot</p>
+            <div id="stats-grid" class="stats-grid"></div>
+            <div id="quick-start" class="quick-start"></div>
+          </aside>
+        </section>
 
-          <section class="panel panel--route" id="route-map">
-            <div class="panel__header">
-              <div>
-                <p class="section-label">Route Map</p>
-                <h2>Pick A Revision Route</h2>
-              </div>
-              <p class="section-caption">Use these topic cards to jump straight to glossaries, case studies, fieldwork, and paper content.</p>
+        <section class="panel" id="homepage-grid">
+          <div class="panel__intro">
+            <div>
+              <p class="panel__eyebrow">Homepage</p>
+              <h2>Choose Where To Start</h2>
             </div>
-            <div id="route-grid" class="route-grid"></div>
-          </section>
+            <p class="panel__caption">
+              Start with a big section button, then use the browser below to open the exact topic you want.
+            </p>
+          </div>
+          <div id="home-grid" class="home-grid">
+            <div class="loading-card">Building section cards...</div>
+          </div>
+        </section>
 
-          <section class="panel panel--all" id="all-sections">
-            <div class="panel__header">
-              <div>
-                <p class="section-label">All Content</p>
-                <h2>Revision Hub</h2>
-              </div>
-              <p class="section-caption">Sticky navigation and search make the whole guide much easier to use than scrolling through the original document.</p>
+        <section class="panel panel--browser" id="section-browser">
+          <div class="panel__intro">
+            <div>
+              <p class="panel__eyebrow">Guide Browser</p>
+              <h2>Open Topics, Case Studies, And Key Words</h2>
             </div>
-            <div id="content-root" class="content-root">
-              <div class="loading-card">Building the guide...</div>
-            </div>
-          </section>
-        </main>
-      </div>
+            <p class="panel__caption">
+              Search for a place, process, or keyword, or use the filters to narrow the guide down fast.
+            </p>
+          </div>
+
+          <div class="browser__controls">
+            <label class="search-box" for="search-input">
+              <span>Search the guide</span>
+              <input
+                id="search-input"
+                type="search"
+                placeholder="Try Holderness, Rio, drought, fieldwork..."
+                autocomplete="off"
+              />
+            </label>
+            <div class="filter-bar" id="filter-bar" aria-label="Section filters"></div>
+          </div>
+
+          <p id="browser-status" class="browser-status">Loading revision guide...</p>
+          <div id="jump-grid" class="jump-grid"></div>
+
+          <div id="content-root" class="accordion-grid">
+            <div class="loading-card">Building the revision guide...</div>
+          </div>
+        </section>
+      </main>
     </div>
 
     <button class="back-to-top" id="back-to-top" type="button">Top</button>

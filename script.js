@@ -1,7 +1,20 @@
+const FILTERS = [
+  { id: "all", label: "All Sections" },
+  { id: "glossary", label: "Key Words" },
+  { id: "paper-1", label: "Paper 1" },
+  { id: "paper-2", label: "Paper 2" },
+  { id: "paper-3", label: "Paper 3" },
+  { id: "case-studies", label: "Case Studies" },
+  { id: "exam-practice", label: "Exam Practice" },
+  { id: "fieldwork", label: "Fieldwork" },
+  { id: "uk", label: "UK Challenges" },
+];
+
 const state = {
   data: null,
   query: "",
   filter: "all",
+  emptyState: null,
 };
 
 const ui = {
@@ -9,16 +22,13 @@ const ui = {
   subtitle: document.getElementById("page-subtitle"),
   heroIntro: document.getElementById("hero-intro"),
   statsGrid: document.getElementById("stats-grid"),
-  quickLinks: document.getElementById("quick-links"),
-  overviewGrid: document.getElementById("overview-grid"),
-  routeGrid: document.getElementById("route-grid"),
-  contentRoot: document.getElementById("content-root"),
-  navRoot: document.getElementById("sidebar-nav"),
+  quickStart: document.getElementById("quick-start"),
+  homeGrid: document.getElementById("home-grid"),
   searchInput: document.getElementById("search-input"),
-  searchStatus: document.getElementById("search-status"),
   filterBar: document.getElementById("filter-bar"),
-  navToggle: document.getElementById("nav-toggle"),
-  sidebar: document.getElementById("sidebar"),
+  browserStatus: document.getElementById("browser-status"),
+  jumpGrid: document.getElementById("jump-grid"),
+  contentRoot: document.getElementById("content-root"),
   backToTop: document.getElementById("back-to-top"),
 };
 
@@ -32,11 +42,11 @@ async function init() {
     renderPage(state.data);
     bindInteractions();
     applyFilters();
-    watchSections();
+    openHashTarget();
   } catch (error) {
     ui.contentRoot.innerHTML =
       '<div class="empty-state">The revision data could not be loaded. Make sure <code>site-data.json</code> is in the same folder as this page.</div>';
-    ui.searchStatus.textContent = "Unable to load guide data.";
+    ui.browserStatus.textContent = "Unable to load guide data.";
     console.error(error);
   }
 }
@@ -50,11 +60,6 @@ async function loadData() {
 }
 
 function bindChrome() {
-  ui.navToggle?.addEventListener("click", () => {
-    const open = document.body.classList.toggle("nav-open");
-    ui.navToggle.setAttribute("aria-expanded", String(open));
-  });
-
   ui.backToTop?.addEventListener("click", () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
@@ -63,8 +68,91 @@ function bindChrome() {
     if (!ui.backToTop) {
       return;
     }
-    ui.backToTop.style.display = window.scrollY > 700 ? "inline-flex" : "";
+
+    ui.backToTop.style.display = window.scrollY > 700 ? "inline-flex" : "none";
   });
+
+  window.addEventListener("hashchange", () => {
+    openHashTarget();
+  });
+}
+
+function bindInteractions() {
+  ui.searchInput?.addEventListener("input", (event) => {
+    state.query = normalize(event.target.value);
+    applyFilters();
+  });
+
+  ui.filterBar?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-filter]");
+    if (!button) {
+      return;
+    }
+
+    setFilter(button.dataset.filter);
+    applyFilters();
+  });
+
+  document.body.addEventListener("click", (event) => {
+    const glossaryCard = event.target.closest(".glossary-card");
+    if (glossaryCard) {
+      const expanded = glossaryCard.classList.toggle("is-revealed");
+      glossaryCard.setAttribute("aria-expanded", String(expanded));
+      return;
+    }
+
+    const actionButton = event.target.closest(".action-button");
+    if (actionButton) {
+      handleActionButton(actionButton);
+      return;
+    }
+
+    const jumpButton = event.target.closest(".jump-button");
+    if (jumpButton) {
+      if (jumpButton.dataset.filter) {
+        setFilter(jumpButton.dataset.filter);
+        applyFilters();
+      }
+      openTarget(jumpButton.dataset.openId);
+    }
+  });
+}
+
+function handleActionButton(button) {
+  const filter = button.dataset.filter;
+  const openId = button.dataset.openId;
+  const scrollTarget = button.dataset.scrollTo;
+  const clearSearch = button.dataset.clearSearch === "true";
+  const presetQuery = button.dataset.query || "";
+
+  if (clearSearch) {
+    ui.searchInput.value = "";
+    state.query = "";
+  }
+
+  if (presetQuery) {
+    ui.searchInput.value = presetQuery;
+    state.query = normalize(presetQuery);
+  }
+
+  if (filter) {
+    setFilter(filter);
+  }
+
+  applyFilters();
+
+  if (scrollTarget) {
+    const target = document.querySelector(scrollTarget);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  if (openId) {
+    window.setTimeout(() => {
+      openTarget(openId);
+    }, 160);
+  }
 }
 
 function renderPage(data) {
@@ -74,16 +162,14 @@ function renderPage(data) {
 
   renderHeroIntro(data.frontBlocks);
   renderStats(data.stats);
-  renderQuickLinks(data.sections, data.stats);
-  renderOverview(data.frontBlocks, data.sections);
-  renderRouteMap(data.frontBlocks, data.sections);
-  renderFilters();
-  renderNavigation(data.sections);
+  renderQuickStart(data.sections);
+  renderHomeGrid(data.sections, data.stats);
+  renderFilterBar();
   renderSections(data.sections);
 }
 
 function renderHeroIntro(frontBlocks) {
-  const introParagraphs = [];
+  const paragraphs = [];
 
   for (const block of frontBlocks) {
     if (block.type !== "paragraph") {
@@ -92,10 +178,14 @@ function renderHeroIntro(frontBlocks) {
     if (block.text === "CONTENTS") {
       break;
     }
-    introParagraphs.push(block.text);
+    if (block.text === "KEY WORDS") {
+      continue;
+    }
+    paragraphs.push(block.text);
   }
 
-  ui.heroIntro.innerHTML = introParagraphs
+  ui.heroIntro.innerHTML = paragraphs
+    .slice(0, 2)
     .map((text) => `<p>${escapeHtml(text)}</p>`)
     .join("");
 }
@@ -120,348 +210,270 @@ function renderStats(stats) {
     .join("");
 }
 
-function renderQuickLinks(sections, stats) {
+function renderQuickStart(sections) {
   const glossary = sections.find((section) => section.kind === "glossary-section");
-  const fieldwork = sections.find((section) => /FIELDWORK/i.test(section.title));
-  const caseStudySection = sections.find((section) => section.groups.length > 0);
-  const uk = sections.find((section) => /UK CHALLENGES/i.test(section.title));
+  const paper1 = sections.find((section) => getSectionPaper(section) === "paper-1");
+  const caseStudies = sections.find((section) => section.groups.length > 0);
 
-  const items = [
+  const buttons = [
     {
-      title: "Glossary Sprint",
-      meta: `${stats.glossaryCount} quick-definition sections`,
-      href: glossary ? `#${glossary.slug}` : "#all-sections",
+      label: "Open Key Words",
+      filter: "glossary",
+      openId: glossary?.slug,
     },
     {
-      title: "Case Study Run",
-      meta: `${stats.caseStudyCount} named examples`,
-      href: caseStudySection ? `#${caseStudySection.slug}` : "#all-sections",
+      label: "Browse Paper 1",
+      filter: "paper-1",
+      openId: paper1?.slug,
     },
     {
-      title: "Fieldwork Focus",
-      meta: "Coastal and rural investigations",
-      href: fieldwork ? `#${fieldwork.slug}` : "#all-sections",
-    },
-    {
-      title: "Paper 3 Challenges",
-      meta: "UK pressure points and responses",
-      href: uk ? `#${uk.slug}` : "#all-sections",
+      label: "Case Studies",
+      filter: "case-studies",
+      openId: caseStudies?.slug,
     },
   ];
 
-  ui.quickLinks.innerHTML = items
+  ui.quickStart.innerHTML = buttons
+    .filter((button) => button.openId)
     .map(
-      (item) => `
-        <a class="mini-link" href="${item.href}">
-          <span>${item.title}</span>
-          <span>${item.meta}</span>
-        </a>
-      `,
-    )
-    .join("");
-}
-
-function renderOverview(frontBlocks, sections) {
-  const coverageTable = frontBlocks.find((block) => block.type === "table");
-  const glossarySections = sections.filter((section) => section.kind === "glossary-section");
-  const paperSections = sections.filter((section) => section.kind === "paper-section");
-
-  const coverageHtml = coverageTable ? renderCoverageMap(coverageTable.rows) : "";
-
-  const sideCards = [
-    {
-      title: "Best Way To Use This Site",
-      items: [
-        "Use the search bar for named examples, key words, or processes.",
-        "Jump into glossaries for fast memory work, then move into the paper sections.",
-        "Open exam practice cards when you want questions without scrolling through the whole guide.",
-      ],
-    },
-    {
-      title: "At A Glance",
-      items: [
-        `${glossarySections.length} glossary sections for key terms.`,
-        `${paperSections.length} full topic sections from the original guide.`,
-        `${paperSections.reduce((sum, section) => sum + section.groups.length, 0)} case studies kept and reorganised into cards.`,
-      ],
-    },
-  ];
-
-  ui.overviewGrid.innerHTML = `
-    <div class="coverage-card">
-      <h3>Coverage Map</h3>
-      <p>The original booklet covered three papers. This view keeps the same coverage, but makes the route through it much easier.</p>
-      ${coverageHtml}
-    </div>
-    <div class="overview-side">
-      ${sideCards
-        .map(
-          (card) => `
-            <div class="study-card">
-              <h3>${card.title}</h3>
-              <ul>${card.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
-            </div>
-          `,
-        )
-        .join("")}
-    </div>
-  `;
-}
-
-function renderCoverageMap(rows) {
-  if (!rows.length || !rows[0].length) {
-    return "";
-  }
-
-  const columns = rows[0].map((cell) => {
-    const lines = cell.split("\n").map((line) => line.trim()).filter(Boolean);
-    const heading = lines.shift() || "Paper";
-    return `
-      <div class="coverage-column">
-        <h4>${escapeHtml(heading)}</h4>
-        <ul>${lines.map((line) => `<li>${escapeHtml(stripBullet(line))}</li>`).join("")}</ul>
-      </div>
-    `;
-  });
-
-  return `<div class="coverage-grid">${columns.join("")}</div>`;
-}
-
-function renderRouteMap(frontBlocks, sections) {
-  const routeGroups = buildRouteGroups(frontBlocks);
-
-  ui.routeGrid.innerHTML = routeGroups
-    .map((group) => {
-      const href = resolveRouteHref(group.title, sections);
-      const preview = group.items.slice(0, 4);
-      return `
-        <article class="route-card">
-          <h3>${escapeHtml(group.title)}</h3>
-          <p>${preview.length ? "Jump points from the original contents page." : "Direct section link."}</p>
-          ${
-            preview.length
-              ? `<ul>${preview.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`
-              : ""
-          }
-          <a class="route-card__link" href="${href}">Open section</a>
-        </article>
-      `;
-    })
-    .join("");
-}
-
-function buildRouteGroups(frontBlocks) {
-  const groups = [];
-  let current = null;
-  let started = false;
-
-  for (const block of frontBlocks) {
-    if (block.type !== "paragraph") {
-      continue;
-    }
-    if (block.text === "CONTENTS") {
-      started = true;
-      continue;
-    }
-    if (!started) {
-      continue;
-    }
-    if (block.kind === "bullet") {
-      if (current) {
-        current.items.push(stripBullet(block.text));
-      }
-      continue;
-    }
-    current = { title: block.text, items: [] };
-    groups.push(current);
-  }
-
-  return groups;
-}
-
-function resolveRouteHref(title, sections) {
-  if (title === "KEY WORDS") {
-    const glossary = sections.find((section) => section.kind === "glossary-section");
-    return glossary ? `#${glossary.slug}` : "#all-sections";
-  }
-
-  const prefix = normalize(title.split(":")[0]);
-  const direct = sections.find((section) => normalize(section.title).startsWith(prefix));
-  if (direct) {
-    return `#${direct.slug}`;
-  }
-
-  return "#all-sections";
-}
-
-function renderFilters() {
-  const filters = [
-    { id: "all", label: "All" },
-    { id: "glossary", label: "Glossary" },
-    { id: "papers", label: "Paper Topics" },
-    { id: "case-studies", label: "Case Studies" },
-    { id: "fieldwork", label: "Fieldwork" },
-    { id: "uk", label: "UK Challenges" },
-  ];
-
-  ui.filterBar.innerHTML = filters
-    .map(
-      (filter) => `
+      (button) => `
         <button
-          class="filter-chip ${filter.id === state.filter ? "is-active" : ""}"
+          class="action-button action-button--ghost"
           type="button"
-          data-filter="${filter.id}"
+          data-filter="${button.filter}"
+          data-open-id="${button.openId}"
+          data-scroll-to="#section-browser"
+          data-clear-search="true"
         >
-          ${filter.label}
+          ${button.label}
         </button>
       `,
     )
     .join("");
 }
 
-function renderNavigation(sections) {
-  const groups = [
+function renderHomeGrid(sections, stats) {
+  const glossarySections = sections.filter((section) => section.kind === "glossary-section");
+  const paper1Sections = sections.filter((section) => getSectionPaper(section) === "paper-1");
+  const paper2Sections = sections.filter((section) => getSectionPaper(section) === "paper-2");
+  const paper3Sections = sections.filter((section) => getSectionPaper(section) === "paper-3");
+  const examSections = sections.filter((section) => sectionHasExamPractice(section));
+  const caseStudySections = sections.filter((section) => section.groups.length > 0);
+
+  const cards = [
     {
-      title: "Start Here",
-      links: [
-        { href: "#overview", label: "Overview", meta: "Coverage and study advice", search: "overview start here coverage" },
-        { href: "#route-map", label: "Route Map", meta: "Content groups from the guide", search: "route map contents" },
-      ],
-    },
-    {
+      id: "glossary",
+      className: "home-card--glossary",
+      kicker: `${stats.glossaryCount} sections`,
       title: "Key Words",
-      links: sections
-        .filter((section) => section.kind === "glossary-section")
-        .map((section) => ({
-          href: `#${section.slug}`,
-          label: section.title.replace(/^KEY WORDS:\s*/, ""),
-          meta: "Glossary",
-          search: collectSearchText(section),
-          category: getSectionCategory(section),
-        })),
+      description: "Use the glossary sets like quick flashcards before moving into longer case studies and exam questions.",
+      items: glossarySections.slice(0, 4).map((section) => cleanSectionTitle(section.title)),
+      primaryLabel: "Browse Key Words",
+      secondaryLabel: "Open First Glossary",
+      filter: "glossary",
+      openId: glossarySections[0]?.slug,
     },
     {
-      title: "Topic Sections",
-      links: sections
-        .filter((section) => section.kind === "paper-section")
-        .flatMap((section) => {
-          const base = [
-            {
-              href: `#${section.slug}`,
-              label: section.title,
-              meta: section.groups.length ? `${section.groups.length} case studies` : "Section",
-              search: collectSearchText(section),
-              category: getSectionCategory(section),
-            },
-          ];
-
-          const children = section.groups.map((group) => ({
-            href: `#${group.slug}`,
-            label: group.title,
-            meta: "Case study",
-            search: collectSearchText(group),
-            child: true,
-            category: "case-studies",
-          }));
-
-          return [...base, ...children];
-        }),
+      id: "paper-1",
+      className: "home-card--paper-1",
+      kicker: `${paper1Sections.length} topic areas`,
+      title: "Paper 1",
+      description: "Coasts, rivers, weather hazards, and ecosystems in one place.",
+      items: paper1Sections.map((section) => cleanSectionTitle(section.title)).slice(0, 4),
+      primaryLabel: "Browse Paper 1",
+      secondaryLabel: "Open First Topic",
+      filter: "paper-1",
+      openId: paper1Sections[0]?.slug,
+    },
+    {
+      id: "paper-2",
+      className: "home-card--paper-2",
+      kicker: `${paper2Sections.length} topic areas`,
+      title: "Paper 2",
+      description: "Cities, development, and energy resource management with named examples.",
+      items: paper2Sections.map((section) => cleanSectionTitle(section.title)).slice(0, 4),
+      primaryLabel: "Browse Paper 2",
+      secondaryLabel: "Open First Topic",
+      filter: "paper-2",
+      openId: paper2Sections[0]?.slug,
+    },
+    {
+      id: "paper-3",
+      className: "home-card--paper-3",
+      kicker: `${paper3Sections.length} topic areas`,
+      title: "Paper 3",
+      description: "Fieldwork investigations and UK challenge content, grouped together.",
+      items: paper3Sections.map((section) => cleanSectionTitle(section.title)).slice(0, 4),
+      primaryLabel: "Browse Paper 3",
+      secondaryLabel: "Open First Topic",
+      filter: "paper-3",
+      openId: paper3Sections[0]?.slug,
+    },
+    {
+      id: "case-studies",
+      className: "home-card--case-studies",
+      kicker: `${stats.caseStudyCount} named examples`,
+      title: "Case Studies",
+      description: "Jump straight into the named places and examples students usually need most.",
+      items: caseStudySections
+        .flatMap((section) => section.groups.map((group) => group.title))
+        .slice(0, 4),
+      primaryLabel: "Browse Case Studies",
+      secondaryLabel: "Open First One",
+      filter: "case-studies",
+      openId: caseStudySections[0]?.slug,
+    },
+    {
+      id: "exam-practice",
+      className: "home-card--exam-practice",
+      kicker: `${stats.examPracticeTables} sections with questions`,
+      title: "Exam Practice",
+      description: "Use this route when you just want question prompts and mark values without hunting through the whole guide.",
+      items: examSections.map((section) => cleanSectionTitle(section.title)).slice(0, 4),
+      primaryLabel: "Browse Exam Practice",
+      secondaryLabel: "Open First Question Set",
+      filter: "exam-practice",
+      openId: examSections[0]?.slug,
     },
   ];
 
-  ui.navRoot.innerHTML = groups
+  ui.homeGrid.innerHTML = cards
     .map(
-      (group) => `
-        <div class="nav-group" data-nav-group>
-          <p class="nav-title">${group.title}</p>
-          <div class="nav-links">
-            ${group.links
-              .map(
-                (link) => `
-                  <a
-                    class="nav-link ${link.child ? "nav-link--child" : ""}"
-                    href="${link.href}"
-                    data-search="${escapeHtmlAttr(normalize(link.search || `${link.label} ${link.meta || ""}`))}"
-                    data-category="${link.category || "all"}"
-                  >
-                    ${escapeHtml(link.label)}
-                    ${link.meta ? `<span class="nav-link__meta">${escapeHtml(link.meta)}</span>` : ""}
-                  </a>
-                `,
-              )
-              .join("")}
+      (card) => `
+        <article class="home-card ${card.className}">
+          <div class="home-card__top">
+            <div>
+              <span class="stat-chip">${escapeHtml(card.kicker)}</span>
+              <h3>${escapeHtml(card.title)}</h3>
+            </div>
           </div>
-        </div>
+          <p>${escapeHtml(card.description)}</p>
+          <ul>${card.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          <div class="home-card__actions">
+            <button
+              class="action-button action-button--primary"
+              type="button"
+              data-filter="${card.filter}"
+              data-scroll-to="#section-browser"
+              data-clear-search="true"
+            >
+              ${card.primaryLabel}
+            </button>
+            <button
+              class="action-button action-button--ghost"
+              type="button"
+              data-filter="${card.filter}"
+              data-open-id="${card.openId || ""}"
+              data-scroll-to="#section-browser"
+              data-clear-search="true"
+            >
+              ${card.secondaryLabel}
+            </button>
+          </div>
+        </article>
       `,
     )
     .join("");
+}
+
+function renderFilterBar() {
+  ui.filterBar.innerHTML = FILTERS.map(
+    (filter) => `
+      <button
+        class="filter-chip ${filter.id === state.filter ? "is-active" : ""}"
+        type="button"
+        data-filter="${filter.id}"
+      >
+        ${filter.label}
+      </button>
+    `,
+  ).join("");
 }
 
 function renderSections(sections) {
   ui.contentRoot.innerHTML = "";
 
   sections.forEach((section) => {
-    const sectionElement = document.createElement("section");
-    sectionElement.className = "content-section";
-    sectionElement.id = section.slug;
-    sectionElement.dataset.search = normalize(collectSearchText(section));
-    sectionElement.dataset.category = getSectionCategory(section);
-    sectionElement.innerHTML = `
-      <div class="content-section__header">
-        <div>
-          <span class="section-tag ${sectionTagClass(section)}">${escapeHtml(sectionTagLabel(section))}</span>
-          <h2>${escapeHtml(section.title)}</h2>
-        </div>
-        <p class="section-meta">${section.groups.length ? `${section.groups.length} case studies in this section` : "Core revision content"}</p>
-      </div>
-      <div class="section-body"></div>
-    `;
-
-    const body = sectionElement.querySelector(".section-body");
-    renderBlockStream(section.blocks, body, { defaultChecklistLabel: "Self-assessment checklist" });
-
-    if (section.groups.length) {
-      const groupGrid = document.createElement("div");
-      groupGrid.className = "case-study-grid";
-
-      section.groups.forEach((group) => {
-        const groupElement = renderCaseStudy(group);
-        groupGrid.appendChild(groupElement);
-      });
-
-      body.appendChild(groupGrid);
-    }
-
-    ui.contentRoot.appendChild(sectionElement);
+    ui.contentRoot.appendChild(renderSectionCard(section));
   });
 }
 
-function renderCaseStudy(group) {
-  const card = document.createElement("article");
-  card.className = "case-study-card";
-  card.id = group.slug;
-  card.dataset.search = normalize(collectSearchText(group));
+function renderSectionCard(section) {
+  const details = document.createElement("details");
+  const paper = getSectionPaper(section);
+  const special = getSectionSpecial(section);
+  const hasCaseStudies = section.groups.length > 0;
+  const hasExamPractice = sectionHasExamPractice(section);
+  const summary = buildSectionSummary(section);
+  const pills = buildSectionPills(section, hasExamPractice);
 
+  details.className = "section-card";
+  details.id = section.slug;
+  details.dataset.search = normalize(collectSearchText(section));
+  details.dataset.kind = section.kind;
+  details.dataset.paper = paper;
+  details.dataset.special = special.join(" ");
+  details.dataset.hasCaseStudies = String(hasCaseStudies);
+  details.dataset.hasExamPractice = String(hasExamPractice);
+  details.dataset.label = cleanSectionTitle(section.title);
+
+  details.innerHTML = `
+    <summary class="section-card__summary">
+      <div>
+        <span class="section-badge ${sectionBadgeClass(section)}">${sectionBadgeText(section)}</span>
+        <h3>${escapeHtml(cleanSectionTitle(section.title))}</h3>
+        <p class="section-card__meta">${escapeHtml(summary)}</p>
+        <div class="summary-pills">${pills.map((pill) => `<span class="summary-pill">${escapeHtml(pill)}</span>`).join("")}</div>
+      </div>
+      <span class="section-card__toggle">Open</span>
+    </summary>
+    <div class="section-card__content"></div>
+  `;
+
+  const body = details.querySelector(".section-card__content");
+  renderBlockStream(section.blocks, body, { defaultChecklistLabel: "Self-assessment checklist" });
+
+  if (section.groups.length) {
+    const stack = document.createElement("div");
+    stack.className = "case-stack";
+    section.groups.forEach((group) => {
+      stack.appendChild(renderCaseCard(group));
+    });
+    body.appendChild(stack);
+  }
+
+  return details;
+}
+
+function renderCaseCard(group) {
+  const details = document.createElement("details");
   const bodyBlocks = [...group.blocks];
+
   if (bodyBlocks[0] && bodyBlocks[0].type === "paragraph" && bodyBlocks[0].kind === "case-study-heading") {
     bodyBlocks.shift();
   }
 
-  const teaser = bodyBlocks.find((block) => block.type === "paragraph" && block.kind !== "minor-heading");
-  card.innerHTML = `
-    <div class="case-study-card__header">
+  const teaser = firstMeaningfulParagraph(bodyBlocks);
+
+  details.className = "case-card";
+  details.id = group.slug;
+  details.dataset.search = normalize(collectSearchText(group));
+  details.dataset.label = group.title;
+  details.innerHTML = `
+    <summary class="case-card__summary">
       <div>
-        <span class="case-tag">Case Study</span>
-        <h3>${escapeHtml(group.title)}</h3>
+        <span class="case-badge">Case Study</span>
+        <h4>${escapeHtml(group.title)}</h4>
+        <p class="case-card__meta">${escapeHtml(truncate(teaser, 150))}</p>
       </div>
-      <p class="case-meta">${escapeHtml(teaser ? teaser.text.slice(0, 110) + (teaser.text.length > 110 ? "..." : "") : "Named example from the original guide.")}</p>
-    </div>
-    <div class="case-study-card__body"></div>
+      <span class="case-card__toggle">Open</span>
+    </summary>
+    <div class="case-card__content"></div>
   `;
 
-  const body = card.querySelector(".case-study-card__body");
+  const body = details.querySelector(".case-card__content");
   renderBlockStream(bodyBlocks, body, { defaultChecklistLabel: "Checklist" });
-  return card;
+  return details;
 }
 
 function renderBlockStream(blocks, mountPoint, options = {}) {
@@ -499,7 +511,7 @@ function renderParagraph(block) {
   }
 
   if (block.kind === "minor-heading") {
-    const heading = document.createElement("h3");
+    const heading = document.createElement("h4");
     heading.className = "minor-heading";
     heading.textContent = block.text;
     return heading;
@@ -641,15 +653,15 @@ function renderRawTable(rows) {
   const table = document.createElement("table");
   table.className = "content-table";
 
-  const header = document.createElement("thead");
-  const headerRow = document.createElement("tr");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
   rows[0].forEach((cell) => {
     const th = document.createElement("th");
     th.textContent = cell;
-    headerRow.appendChild(th);
+    headRow.appendChild(th);
   });
-  header.appendChild(headerRow);
-  table.appendChild(header);
+  head.appendChild(headRow);
+  table.appendChild(head);
 
   const body = document.createElement("tbody");
   rows.slice(1).forEach((row) => {
@@ -668,171 +680,309 @@ function renderRawTable(rows) {
   return wrap;
 }
 
-function bindInteractions() {
-  ui.searchInput?.addEventListener("input", (event) => {
-    state.query = normalize(event.target.value);
-    applyFilters();
-  });
-
-  ui.filterBar?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-filter]");
-    if (!button) {
-      return;
-    }
-
-    state.filter = button.dataset.filter;
-    ui.filterBar
-      .querySelectorAll("[data-filter]")
-      .forEach((chip) => chip.classList.toggle("is-active", chip === button));
-    applyFilters();
-  });
-
-  ui.contentRoot?.addEventListener("click", (event) => {
-    const card = event.target.closest(".glossary-card");
-    if (card) {
-      const expanded = card.classList.toggle("is-revealed");
-      card.setAttribute("aria-expanded", String(expanded));
-      return;
-    }
-
-    const navLink = event.target.closest("a[href^='#']");
-    if (navLink && document.body.classList.contains("nav-open")) {
-      document.body.classList.remove("nav-open");
-      ui.navToggle?.setAttribute("aria-expanded", "false");
-    }
-  });
-
-  ui.navRoot?.addEventListener("click", (event) => {
-    const link = event.target.closest("a[href^='#']");
-    if (link && document.body.classList.contains("nav-open")) {
-      document.body.classList.remove("nav-open");
-      ui.navToggle?.setAttribute("aria-expanded", "false");
-    }
-  });
-}
-
 function applyFilters() {
-  const sectionElements = [...document.querySelectorAll(".content-section")];
-  const navLinks = [...document.querySelectorAll(".nav-link")];
-  let visibleSections = 0;
+  const sections = [...ui.contentRoot.querySelectorAll(".section-card")];
+  const query = state.query;
+  const visibleSections = [];
 
-  sectionElements.forEach((sectionElement) => {
-    const queryMatch = !state.query || sectionElement.dataset.search.includes(state.query);
-    const filterMatch = matchesCategory(state.filter, sectionElement.dataset.category);
+  sections.forEach((section) => {
+    const visible = matchesSection(section, query, state.filter);
+    section.classList.toggle("is-hidden", !visible);
 
-    const groupCards = [...sectionElement.querySelectorAll(".case-study-card")];
-    let visibleGroups = 0;
+    if (!visible) {
+      section.open = false;
+    } else {
+      visibleSections.push(section);
+    }
 
-    groupCards.forEach((card) => {
-      const groupMatch = !state.query || card.dataset.search.includes(state.query);
-      card.classList.toggle("hidden-by-filter", !groupMatch);
-      if (groupMatch) {
-        visibleGroups += 1;
+    section.querySelectorAll(".case-card").forEach((card) => {
+      const caseVisible = !query || card.dataset.search.includes(query);
+      card.classList.toggle("is-hidden", !caseVisible);
+      if (!caseVisible) {
+        card.open = false;
       }
     });
+  });
 
-    const showSection = filterMatch && (queryMatch || visibleGroups > 0);
-    sectionElement.classList.toggle("hidden-by-filter", !showSection);
+  syncFilterChips();
+  updateBrowserStatus(visibleSections.length);
+  renderJumpGrid(visibleSections);
+  toggleEmptyState(visibleSections.length === 0);
+}
 
-    if (showSection) {
-      visibleSections += 1;
+function matchesSection(section, query, filter) {
+  const searchMatch = !query || section.dataset.search.includes(query);
+  if (!searchMatch) {
+    return false;
+  }
+
+  switch (filter) {
+    case "glossary":
+      return section.dataset.kind === "glossary-section";
+    case "paper-1":
+    case "paper-2":
+    case "paper-3":
+      return section.dataset.paper === filter;
+    case "case-studies":
+      return section.dataset.hasCaseStudies === "true";
+    case "exam-practice":
+      return section.dataset.hasExamPractice === "true";
+    case "fieldwork":
+      return section.dataset.special.includes("fieldwork");
+    case "uk":
+      return section.dataset.special.includes("uk");
+    default:
+      return true;
+  }
+}
+
+function renderJumpGrid(visibleSections) {
+  if (!visibleSections.length) {
+    ui.jumpGrid.innerHTML = "";
+    return;
+  }
+
+  ui.jumpGrid.innerHTML = visibleSections
+    .map(
+      (section) => `
+        <button class="jump-button" type="button" data-open-id="${section.id}">
+          ${escapeHtml(section.dataset.label || section.id)}
+        </button>
+      `,
+    )
+    .join("");
+}
+
+function updateBrowserStatus(visibleCount) {
+  const filterLabel = FILTERS.find((filter) => filter.id === state.filter)?.label || "All Sections";
+  if (!state.query) {
+    ui.browserStatus.textContent = `Showing ${visibleCount} section${visibleCount === 1 ? "" : "s"} in ${filterLabel}.`;
+    return;
+  }
+
+  ui.browserStatus.textContent = `Showing ${visibleCount} section${visibleCount === 1 ? "" : "s"} in ${filterLabel} for "${ui.searchInput.value.trim()}".`;
+}
+
+function toggleEmptyState(show) {
+  if (!state.emptyState) {
+    state.emptyState = document.createElement("div");
+    state.emptyState.className = "empty-state";
+    state.emptyState.textContent = "No sections match that search yet. Try a different keyword or switch filters.";
+    ui.contentRoot.appendChild(state.emptyState);
+  }
+
+  state.emptyState.style.display = show ? "block" : "none";
+}
+
+function syncFilterChips() {
+  ui.filterBar.querySelectorAll("[data-filter]").forEach((chip) => {
+    chip.classList.toggle("is-active", chip.dataset.filter === state.filter);
+  });
+}
+
+function setFilter(filter) {
+  state.filter = filter || "all";
+}
+
+function openHashTarget() {
+  const targetId = decodeURIComponent(window.location.hash.replace(/^#/, ""));
+  if (!targetId) {
+    return;
+  }
+
+  const target = document.getElementById(targetId);
+  if (!target) {
+    return;
+  }
+
+  if (!target.classList.contains("section-card") && !target.classList.contains("case-card")) {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+
+  setFilter("all");
+  syncFilterChips();
+  applyFilters();
+  openTarget(targetId, false);
+}
+
+function openTarget(id, pushHash = true) {
+  if (!id) {
+    return;
+  }
+
+  const target = document.getElementById(id);
+  if (!target) {
+    return;
+  }
+
+  openDetailHierarchy(target);
+  highlightTarget(target);
+  target.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  if (pushHash) {
+    history.replaceState(null, "", `#${id}`);
+  }
+}
+
+function openDetailHierarchy(element) {
+  let current = element;
+
+  while (current) {
+    if (current.tagName === "DETAILS") {
+      current.open = true;
     }
+    current = current.parentElement?.closest("details") || null;
+  }
+}
+
+function highlightTarget(element) {
+  if (!element.classList.contains("section-card") && !element.classList.contains("case-card")) {
+    return;
+  }
+
+  document.querySelectorAll(".is-highlighted").forEach((node) => {
+    node.classList.remove("is-highlighted");
   });
 
-  navLinks.forEach((link) => {
-    const queryMatch = !state.query || link.dataset.search.includes(state.query);
-    const filterMatch = matchesCategory(state.filter, link.dataset.category || "all");
-    link.classList.toggle("hidden-by-filter", !(queryMatch && filterMatch));
-  });
-
-  document.querySelectorAll("[data-nav-group]").forEach((group) => {
-    const visibleLinks = group.querySelectorAll(".nav-link:not(.hidden-by-filter)").length;
-    group.classList.toggle("hidden-by-filter", visibleLinks === 0);
-  });
-
-  ui.searchStatus.textContent = state.query
-    ? `Showing ${visibleSections} matching section${visibleSections === 1 ? "" : "s"} for "${ui.searchInput.value.trim()}".`
-    : `Showing ${visibleSections} section${visibleSections === 1 ? "" : "s"} in the current filter.`;
+  element.classList.add("is-highlighted");
+  window.setTimeout(() => {
+    element.classList.remove("is-highlighted");
+  }, 1800);
 }
 
-function watchSections() {
-  const targets = [...document.querySelectorAll(".content-section, .case-study-card")];
-  const navLinks = [...document.querySelectorAll(".nav-link")];
-
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries
-        .filter((entry) => entry.isIntersecting)
-        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-
-      if (!visible) {
-        return;
-      }
-
-      const id = visible.target.id;
-      navLinks.forEach((link) => {
-        link.classList.toggle("is-active", link.getAttribute("href") === `#${id}`);
-      });
-    },
-    {
-      rootMargin: "-18% 0px -55% 0px",
-      threshold: [0.15, 0.3, 0.6],
-    },
-  );
-
-  targets.forEach((target) => observer.observe(target));
-}
-
-function getSectionCategory(section) {
+function buildSectionSummary(section) {
   if (section.kind === "glossary-section") {
-    return "glossary";
+    return `${countGlossaryTerms(section)} terms turned into quick-definition cards.`;
   }
-  if (/FIELDWORK/i.test(section.title)) {
-    return "fieldwork";
+
+  if (section.groups.length) {
+    const names = section.groups.map((group) => group.title).slice(0, 3);
+    return `Includes ${names.join(", ")}${section.groups.length > 3 ? ", and more" : ""}.`;
   }
-  if (/UK CHALLENGES/i.test(section.title)) {
-    return "uk";
-  }
-  if (section.groups.length > 0) {
-    return "case-studies";
-  }
-  return "papers";
+
+  return truncate(firstMeaningfulParagraph(section.blocks), 170);
 }
 
-function matchesCategory(activeFilter, sectionCategory) {
-  if (activeFilter === "all") {
-    return true;
-  }
-  if (activeFilter === "papers") {
-    return sectionCategory === "papers" || sectionCategory === "case-studies";
-  }
-  return sectionCategory === activeFilter;
-}
+function buildSectionPills(section, hasExamPractice) {
+  const pills = [];
 
-function sectionTagLabel(section) {
   if (section.kind === "glossary-section") {
-    return "Glossary";
+    pills.push(`${countGlossaryTerms(section)} terms`);
   }
-  if (/FIELDWORK/i.test(section.title)) {
-    return "Fieldwork";
+
+  if (section.groups.length) {
+    pills.push(`${section.groups.length} case stud${section.groups.length === 1 ? "y" : "ies"}`);
   }
-  if (/UK CHALLENGES/i.test(section.title)) {
-    return "UK Focus";
+
+  if (hasExamPractice) {
+    pills.push("Exam practice");
   }
-  return "Paper Topic";
+
+  if (getSectionSpecial(section).includes("fieldwork")) {
+    pills.push("Fieldwork");
+  }
+
+  if (getSectionSpecial(section).includes("uk")) {
+    pills.push("UK focus");
+  }
+
+  return pills;
 }
 
-function sectionTagClass(section) {
+function sectionBadgeText(section) {
   if (section.kind === "glossary-section") {
-    return "section-tag--glossary";
+    return "Key Words";
   }
-  if (/FIELDWORK/i.test(section.title)) {
-    return "section-tag--fieldwork";
+
+  const paper = getSectionPaper(section);
+  switch (paper) {
+    case "paper-1":
+      return "Paper 1";
+    case "paper-2":
+      return "Paper 2";
+    case "paper-3":
+      return "Paper 3";
+    default:
+      return "Section";
   }
-  if (/UK CHALLENGES/i.test(section.title)) {
-    return "section-tag--uk";
+}
+
+function sectionBadgeClass(section) {
+  if (section.kind === "glossary-section") {
+    return "section-badge--glossary";
+  }
+
+  const paper = getSectionPaper(section);
+  if (paper) {
+    return `section-badge--${paper}`;
+  }
+
+  return "";
+}
+
+function getSectionPaper(section) {
+  if (/^PAPER 1/i.test(section.title)) {
+    return "paper-1";
+  }
+  if (/^PAPER 2/i.test(section.title)) {
+    return "paper-2";
+  }
+  if (/^PAPER 3/i.test(section.title)) {
+    return "paper-3";
   }
   return "";
+}
+
+function getSectionSpecial(section) {
+  const special = [];
+  if (/FIELDWORK/i.test(section.title)) {
+    special.push("fieldwork");
+  }
+  if (/UK CHALLENGES/i.test(section.title)) {
+    special.push("uk");
+  }
+  return special;
+}
+
+function sectionHasExamPractice(section) {
+  const blocks = [...section.blocks];
+  const groupBlocks = section.groups.flatMap((group) => group.blocks);
+
+  return [...blocks, ...groupBlocks].some(
+    (block) => block.type === "table" && block.kind === "exam-questions",
+  );
+}
+
+function countGlossaryTerms(section) {
+  const glossaryTable = section.blocks.find(
+    (block) => block.type === "table" && block.kind === "glossary",
+  );
+  if (!glossaryTable) {
+    return 0;
+  }
+  return Math.max(glossaryTable.rows.length - 1, 0);
+}
+
+function cleanSectionTitle(title) {
+  return title
+    .replace(/^KEY WORDS:\s*/i, "")
+    .replace(/^PAPER \d\s+[–-]\s+TOPIC \d+:\s*/i, "")
+    .replace(/^PAPER \d\s+[–-]\s+GEOGRAPHICAL INVESTIGATIONS:\s*/i, "")
+    .replace(/^PAPER \d\s+[–-]\s+/i, "")
+    .trim();
+}
+
+function firstMeaningfulParagraph(blocks) {
+  const paragraph = blocks.find(
+    (block) =>
+      block.type === "paragraph" &&
+      block.kind !== "minor-heading" &&
+      block.kind !== "case-study-heading" &&
+      block.kind !== "bullet",
+  );
+
+  return paragraph ? paragraph.text : "Open this section to read the full content.";
 }
 
 function collectSearchText(item) {
@@ -910,12 +1060,12 @@ function looksLikeComparison(rows) {
     .flat()
     .map((cell) => cell.length);
 
-  const avgFirst = average(firstLengths);
-  const avgLater = average(laterLengths);
+  const averageFirst = average(firstLengths);
+  const averageLater = average(laterLengths);
 
   return (
     rows[0].every((cell) => cell.length < 72 && !cell.includes("\n")) &&
-    avgLater > avgFirst * 1.25
+    averageLater > averageFirst * 1.25
   );
 }
 
@@ -925,6 +1075,13 @@ function average(values) {
 
 function stripBullet(text) {
   return text.replace(/^›\s*/, "").trim();
+}
+
+function truncate(text, maxLength = 140) {
+  if (!text || text.length <= maxLength) {
+    return text;
+  }
+  return `${text.slice(0, maxLength).trim()}...`;
 }
 
 function normalize(text) {
@@ -938,8 +1095,4 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-function escapeHtmlAttr(value) {
-  return escapeHtml(value);
 }
